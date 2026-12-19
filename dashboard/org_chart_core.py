@@ -33,41 +33,42 @@ def _text(value: Any, limit: int = MAX_TEXT) -> str:
 def normalize_settings(raw: Any) -> dict[str, Any]:
     """Effective settings from ``plugins.entries.<id>.settings`` (any shape) plus what was ignored.
 
-    Never raises: a wrong type falls back to the default and is reported in ``problems``.
+    Never raises: a wrong type falls back to the default and is reported in ``problems``, each one
+    a ``{"code": ..., <params>}`` dict that the page translates (no English text from the server).
     """
     raw = raw if isinstance(raw, dict) else {}
-    problems: list[str] = []
+    problems: list[dict[str, Any]] = []
     main = _text(raw.get("main_agent")) or DEFAULT_MAIN
     if not SLUG_RE.match(main):
-        problems.append(f"main_agent {main!r} is not a profile name; using {DEFAULT_MAIN!r}")
+        problems.append({"code": "main_agent_invalid", "value": main, "fallback": DEFAULT_MAIN})
         main = DEFAULT_MAIN
     board = _text(raw.get("board")).lower()
     if board and board != ALL_BOARDS and not SLUG_RE.match(board):
-        problems.append(f"board {board!r} is not a board slug; using the active board")
+        problems.append({"code": "board_invalid", "value": board})
         board = ""
     language = _text(raw.get("language")) or "en"
     if language not in LANGUAGES:
-        problems.append(f"language {language!r} is not one of {', '.join(LANGUAGES)}; using en")
+        problems.append({"code": "language_invalid", "value": language, "allowed": list(LANGUAGES)})
         language = "en"
     teams: list[dict[str, Any]] = []
     raw_teams = raw.get("teams")
     if raw_teams not in (None, "", []):
         if not isinstance(raw_teams, list):
-            problems.append("teams must be a list of {name, members}; ignored")
+            problems.append({"code": "teams_not_list"})
         else:
             for i, item in enumerate(raw_teams[:MAX_TEAMS]):
                 name = _text(item.get("name")) if isinstance(item, dict) else ""
                 members = item.get("members") if isinstance(item, dict) else None
                 if not name or not isinstance(members, list):
-                    problems.append(f"teams[{i}] needs a name and a members list; ignored")
+                    problems.append({"code": "team_invalid", "index": i})
                     continue
                 ids = [m.strip() for m in members if isinstance(m, str) and SLUG_RE.match(m.strip())]
                 if len(ids) != len(members):
-                    problems.append(f"teams[{i}] ({name}): members that are not profile names were ignored")
+                    problems.append({"code": "team_bad_members", "index": i, "team": name})
                 teams.append({"name": name, "note": _text(item.get("note")), "icon": _text(item.get("icon"), 8),
                               "members": ids})
             if len(raw_teams) > MAX_TEAMS:
-                problems.append(f"only the first {MAX_TEAMS} teams are shown")
+                problems.append({"code": "teams_truncated", "max": MAX_TEAMS})
     return {
         "owner_name": _text(raw.get("owner_name")),
         "owner_role": _text(raw.get("owner_role")),
@@ -237,7 +238,7 @@ def read_board(db: Path, slug: str, aliases: dict[str, str], now: float, window_
     if not Path(db).is_file():
         # Hermes creates the default board on first use: before that there is simply nothing running.
         if slug != "default":
-            out["errors"].append(f"board not found: {slug}")  # never the server path
+            out["errors"].append({"code": "board_not_found", "board": slug})  # never the server path
         return out
 
     def who(name: str | None) -> str | None:
@@ -245,8 +246,8 @@ def read_board(db: Path, slug: str, aliases: dict[str, str], now: float, window_
 
     try:
         con = open_read_only(Path(db))
-    except sqlite3.Error as exc:
-        out["errors"].append(f"board {slug} unreadable: {exc}")
+    except sqlite3.Error:
+        out["errors"].append({"code": "board_unreadable", "board": slug})
         return out
     try:
         for r in con.execute("SELECT id, title, assignee, started_at FROM tasks WHERE status = 'running' "
@@ -267,9 +268,9 @@ def read_board(db: Path, slug: str, aliases: dict[str, str], now: float, window_
             if a and b and a != b:
                 pairs[(a, b)] = pairs.get((a, b), 0) + 1
         out["interactions"] = [{"from": a, "to": b, "n": n} for (a, b), n in pairs.items()]
-    except sqlite3.Error as exc:
+    except sqlite3.Error:
         out = _empty_board()
-        out["errors"].append(f"board {slug} unreadable: {exc}")
+        out["errors"].append({"code": "board_unreadable", "board": slug})
     finally:
         con.close()
     return out
@@ -307,7 +308,8 @@ SKIPPED_SOURCES = {"kanban", "subagent"}
 
 
 def read_turns(root: Path, profile_ids: list[str], now: float | None = None) -> dict[str, Any]:
-    """``{sessions: {profile: [{channel, title, since}]}, error}``. Reads only the lease and the
+    """``{sessions: {profile: [{channel, title, since}]}, error}`` (``error`` is ``None`` or
+    ``{code: "sessions_unreadable", profiles}``). Reads only the lease and the
     session title; message content is never queried."""
     now = time.time() if now is None else now
     root = Path(root)
@@ -349,7 +351,7 @@ def read_turns(root: Path, profile_ids: list[str], now: float | None = None) -> 
                 "title": r["title"] or None,
                 "since": int(r["acquired_at"]) if r["acquired_at"] is not None else None,
             })
-    error = f"session state unreadable: {', '.join(unreadable)}" if unreadable else None
+    error = {"code": "sessions_unreadable", "profiles": unreadable} if unreadable else None
     return {"sessions": sessions, "error": error}
 
 

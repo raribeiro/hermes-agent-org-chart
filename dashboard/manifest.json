@@ -3,7 +3,7 @@
   "label": "Org Chart",
   "description": "Your Hermes agents as a live org chart that lights up whoever has a running Kanban card or a turn in progress.",
   "icon": "Activity",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "tab": {
     "path": "/org-chart",
     "position": "after:kanban"

@@ -89,7 +89,7 @@ def org(board: str = Query("")) -> dict[str, Any]:
         "queued": state["queued"],
         "blocked": state["blocked"],
         "interactions": state["interactions"],
-        "error": "; ".join(state["errors"]) or None,
+        "errors": state["errors"],
         "sessions": turns["sessions"],
         "sessions_error": turns["error"],
     }

@@ -39,7 +39,7 @@ def test_zero_config(monkeypatch, home, now):
     assert body["working"]["ada"][0]["title"] == "Write docs"
     assert body["sessions"]["default"][0] == {"channel": "telegram", "title": "Inbox", "since": int(now)}
     assert body["interactions"] == [{"from": "default", "to": "ada", "n": 1}]
-    assert body["error"] is None and body["sessions_error"] is None
+    assert body["errors"] == [] and body["sessions_error"] is None
     assert body["settings"]["language"] == "en"
 
 
@@ -78,7 +78,7 @@ def test_invalid_board(monkeypatch, home):
 
 def test_missing_board_is_a_readable_error(monkeypatch, home):
     body = _api(monkeypatch, home).get(PREFIX + "/org", params={"board": "nope"}).json()
-    assert body["error"] == "board not found: nope"
+    assert body["errors"] == [{"code": "board_not_found", "board": "nope"}]
 
 
 def _plain_api():

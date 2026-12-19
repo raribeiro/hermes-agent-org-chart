@@ -1,0 +1,35 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Test dependencies
+        run: python -m pip install pytest==9.2.0 ruff==0.17.8 fastapi==0.168.3 httpx==0.29.0
+      - name: Lint
+        run: ruff check .
+      - name: Generated files up to date
+        run: python build.py --check
+      - name: Syntax of what Hermes loads
+        run: |
+          node --check dashboard/dist/index.js
+          cp desktop/plugin.js "$RUNNER_TEMP/plugin.mjs" && node --check "$RUNNER_TEMP/plugin.mjs"
+      - name: Python tests
+        run: python -m pytest -q
+      - name: View tests
+        run: node --test tests/*.test.mjs

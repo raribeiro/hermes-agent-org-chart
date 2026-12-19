@@ -35,16 +35,18 @@ def test_settings_defaults():
 
 
 @pytest.mark.parametrize("raw, problem", [
-    ({"main_agent": "../x"}, "main_agent"),
-    ({"board": "a/b"}, "board"),
-    ({"language": "fr"}, "language"),
-    ({"teams": "Research"}, "teams must be a list"),
-    ({"teams": [{"name": "R"}]}, "teams[0]"),
-    ({"teams": [{"name": "R", "members": ["ada", "../etc", 3]}]}, "not profile names"),
+    ({"main_agent": "../x"}, {"code": "main_agent_invalid", "value": "../x", "fallback": "default"}),
+    ({"board": "a/b"}, {"code": "board_invalid", "value": "a/b"}),
+    ({"language": "fr"}, {"code": "language_invalid", "value": "fr", "allowed": ["en", "pt-BR", "auto"]}),
+    ({"teams": "Research"}, {"code": "teams_not_list"}),
+    ({"teams": [{"name": "R"}]}, {"code": "team_invalid", "index": 0}),
+    ({"teams": [{"name": "R", "members": ["ada", "../etc", 3]}]}, {"code": "team_bad_members", "index": 0, "team": "R"}),
+    ({"teams": [{"name": f"T{i}", "members": []} for i in range(51)]}, {"code": "teams_truncated", "max": 50}),
 ])
-def test_bad_settings_fall_back_and_are_reported(raw, problem):
+def test_bad_settings_fall_back_and_are_reported_as_codes(raw, problem):
+    """Problems carry a code and parameters, never English text: the page translates them."""
     s = core.normalize_settings(raw)
-    assert any(problem in p for p in s["problems"])
+    assert s["problems"] == [problem]
     assert s["main_agent"] == "default"
 
 
@@ -126,8 +128,15 @@ def test_read_board(home, now):
 
 def test_missing_board_never_leaks_the_path(home, now):
     out = core.read_board(home / "nope" / "kanban.db", "nope", {}, now)
-    assert out["errors"] == ["board not found: nope"]
-    assert str(home) not in out["errors"][0]
+    assert out["errors"] == [{"code": "board_not_found", "board": "nope"}]
+    assert str(home) not in str(out["errors"])
+
+
+def test_unreadable_board_is_a_code_without_sqlite_text(home, now):
+    bad = home / "kanban.db"
+    bad.write_bytes(b"not a database at all, just bytes" * 10)
+    out = core.read_board(bad, "default", {}, now)
+    assert out["errors"] == [{"code": "board_unreadable", "board": "default"}]
 
 
 def test_default_board_not_created_yet_is_not_an_error(home, now):
@@ -186,7 +195,7 @@ def test_unreadable_state_is_reported_by_profile_only(home, now):
     bad.write_bytes(b"not a database at all, just bytes" * 10)
     out = core.read_turns(home, ["ada"], now=now)
     assert out["sessions"] == {}
-    assert out["error"] == "session state unreadable: ada"
+    assert out["error"] == {"code": "sessions_unreadable", "profiles": ["ada"]}
 
 
 def test_public_settings_is_a_copy():
